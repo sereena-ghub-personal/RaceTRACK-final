@@ -1,0 +1,714 @@
+\documentclass[11pt, a4paper]{article}
+
+% ─── Packages ────────────────────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{lmodern}
+\usepackage[scaled]{helvet}       % Arial-like sans-serif
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{caption}
+
+% ─── Colours ─────────────────────────────────────────────────────────────────
+\definecolor{heading1blue}{HTML}{1F4E79}
+\definecolor{heading2blue}{HTML}{2E74B5}
+\definecolor{heading3grey}{HTML}{404040}
+\definecolor{codebg}{HTML}{F2F2F2}
+\definecolor{codetext}{HTML}{1E1E1E}
+\definecolor{headerbg}{HTML}{2E74B5}
+\definecolor{captionGrey}{HTML}{595959}
+
+% ─── Section Styling ─────────────────────────────────────────────────────────
+\titleformat{\section}
+  {\large\bfseries\color{heading1blue}}
+  {\thesection.}{0.8em}{}[\titlerule[0.4pt]]
+
+\titleformat{\subsection}
+  {\normalsize\bfseries\color{heading2blue}}
+  {\thesubsection.}{0.7em}{}
+
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{heading3grey}}
+  {\thesubsubsection.}{0.6em}{}
+
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+
+% ─── Code Listings ───────────────────────────────────────────────────────────
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize\color{codetext},
+  breaklines=true,
+  breakatwhitespace=true,
+  captionpos=b,
+  frame=none,
+  xleftmargin=1.2em,
+  xrightmargin=1.2em,
+  aboveskip=6pt,
+  belowskip=6pt,
+  showstringspaces=false,
+  commentstyle=\itshape\color{gray},
+}
+
+% ─── Table Styling ───────────────────────────────────────────────────────────
+\definecolor{tableheadbg}{HTML}{2E74B5}
+\definecolor{tablerowbg}{HTML}{F7F9FC}
+
+\newcommand{\theadformat}[1]{%
+  \cellcolor{tableheadbg}\color{white}\textbf{#1}%
+}
+
+\newcommand{\micros}{\ensuremath{\mu}}
+
+% ─── Caption Styling ─────────────────────────────────────────────────────────
+\captionsetup{
+  font={small, color=captionGrey},
+  labelfont=bf,
+  singlelinecheck=false,
+  justification=centering
+}
+
+% ─── Header / Footer ─────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape Autonomous Track Navigation}
+\fancyhead[R]{\small\itshape Final Project Report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ─── Section numbering manually included in titles ───────────────────────────
+\setcounter{secnumdepth}{0}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+% ═══ TITLE PAGE ════════════════════════════════════════════════════════════════
+\begin{titlepage}
+\centering
+\vspace*{4cm}
+
+{\Huge\bfseries\color{heading1blue} Autonomous Track Navigation}\\[0.6cm]
+{\large\color{heading2blue} Final Project Report --- Robotics Course}\\[1.5cm]
+
+\begin{tabular}{rl}
+\textbf{Course:} & Robotics --- TH-K\"oln \\[4pt]
+\textbf{Instructor:} & Elena Algorri \\[4pt]
+\textbf{Team:} & 2 \\[4pt]
+\textbf{Members:} & Dhanasekaran Sereena Jency \& Manikoth Rajeev Sreelakshmi \\[4pt]
+\textbf{Delivery Date:} & 02 February 2026 \\
+\end{tabular}
+
+\end{titlepage}
+
+% ═══ 1. INTRODUCTION ══════════════════════════════════════════════════════════
+\section{1. Introduction}
+
+This report documents the design and implementation of an autonomous
+track-navigation system built for the final robotics project at TH-K\"oln.
+The goal was to make a mobile robot drive continuously around a laboratory
+racing track while staying centred between two white lane lines. The system
+relies on a camera mounted on the robot, ROS\,2 for inter-node communication,
+OpenCV for image processing, and a PD controller to compute steering
+corrections in real time.
+
+The architecture strictly follows the single-responsibility principle required
+by the project specification: image acquisition and image processing are
+handled by two independent ROS\,2 packages, and steering commands are
+forwarded to the robot's actuators via micro-ROS.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{track.jpeg}
+  \caption{Top-down view of the laboratory racing track in Room 2.205 used for the final challenge.}
+  \label{fig:track}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.55\textwidth]{robot.jpeg}
+  \caption{The team's robot positioned on the track. Visible components include
+    the Raspberry Pi with heatsink, the Logitech USB webcam, the Teensy
+    microcontroller, continuous-rotation servos, and the power bank providing
+    onboard power.}
+  \label{fig:robot}
+\end{figure}
+
+% ═══ 2. SYSTEM ARCHITECTURE ═══════════════════════════════════════════════════
+\section{2. System Architecture}
+
+As mandated by the project requirements, the ROS\,2 workspace is structured
+into two clearly separated packages that communicate exclusively through
+ROS\,2 topic messages. This separation ensures that camera acquisition never
+blocks image processing, which is critical for achieving the lowest possible
+latency and the highest possible driving speed.
+
+\subsection{2.1 Package Overview}
+
+\begin{table}[H]
+  \centering
+  \caption{Overview of all nodes and their responsibilities.}
+  \label{tab:packages}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{>{\bf}p{4.2cm} p{7.5cm} p{4.5cm}}
+    \toprule
+    \theadformat{Node / File} &
+    \theadformat{Responsibility} &
+    \theadformat{ROS\,2 Role} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    camera\_publisher.py &
+    Captures frames from the USB camera, crops a bottom-region-of-interest
+    (ROI), and publishes raw BGR images. &
+    Publisher on \texttt{/camera\_image} \\[6pt]
+
+    trackcontroller\_sub.py &
+    Subscribes to camera images, performs full image-processing pipeline
+    (grayscale $\to$ blur $\to$ threshold $\to$ contour detection $\to$
+    centroid calculation), computes steering via a PD controller, and publishes
+    velocity commands. &
+    Subscriber on \texttt{/camera\_image}; Publisher on \texttt{/cmd\_vel} \\[6pt]
+
+    \rowcolor{tablerowbg}
+    camera\_record.py &
+    Optional utility node that subscribes to the raw, debug, and binary image
+    topics and records all three streams to MP4 files for offline analysis. &
+    Subscriber on \texttt{/camera\_image}, \texttt{/track\_debug\_image},
+    \texttt{/track\_binary\_image} \\[6pt]
+
+    teensy\_microros\_current\_.ino &
+    Subscribes to \texttt{/cmd\_vel} via micro-ROS, converts linear and angular
+    velocities into differential servo PWM signals, and includes a four-state
+    reconnection state machine with a safety stop. &
+    micro-ROS Subscriber on \texttt{/cmd\_vel} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{2.2 ROS\,2 Topic Map}
+
+\begin{table}[H]
+  \centering
+  \caption{All ROS\,2 topics used in the system.}
+  \label{tab:topics}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{>{\bf}p{4.5cm} p{5.2cm} p{5.5cm}}
+    \toprule
+    \theadformat{Topic} &
+    \theadformat{Message Type} &
+    \theadformat{Direction} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    /camera\_image &
+    sensor\_msgs/Image (bgr8) &
+    CameraPublisher $\to$ TrackController \\[6pt]
+
+    /camera\_image\_debug &
+    sensor\_msgs/Image (bgr8) &
+    CameraPublisher $\to$ (visualisation) \\[6pt]
+
+    \rowcolor{tablerowbg}
+    /track\_debug\_image &
+    sensor\_msgs/Image (bgr8) &
+    TrackController $\to$ (visualisation / recorder) \\[6pt]
+
+    /track\_binary\_image &
+    sensor\_msgs/Image (bgr8) &
+    TrackController $\to$ (visualisation / recorder) \\[6pt]
+
+    \rowcolor{tablerowbg}
+    /cmd\_vel &
+    geometry\_msgs/Twist &
+    TrackController $\to$ micro-ROS agent $\to$ Teensy \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ═══ 3. DEVELOPMENT AND DEPLOYMENT SETUP ══════════════════════════════════════
+\section{3. Development and Deployment Setup}
+
+The robot's onboard computer is a Raspberry Pi running ROS\,2 Humble. All
+development, code editing, testing, and deployment were carried out remotely
+from a workstation by connecting to the Raspberry Pi over SSH. This allowed
+the team to iterate on the code quickly without needing physical access to
+the robot at every step.
+
+\subsection{3.1 SSH Connection}
+
+An SSH session was established from the development workstation to the
+Raspberry Pi using a standard terminal command. The Pi was accessible on the
+local laboratory network via its assigned IP address or hostname:
+
+\begin{lstlisting}
+ssh <username>@<raspberry_pi_ip>
+\end{lstlisting}
+
+Once connected, the full ROS\,2 workspace on the Pi could be accessed, edited,
+built, and launched directly from the remote terminal. This workflow eliminated
+the need to transfer files manually or work on the Pi's desktop.
+
+\subsection{3.2 Building and Launching}
+
+Inside the SSH session, the ROS\,2 workspace was compiled using \texttt{colcon}
+with the \texttt{--symlink-install} flag to speed up repeated builds, targeting
+only the \texttt{final\_project} package. The environment was then sourced and
+each node was launched in its own separate SSH terminal so that logs could be
+monitored independently and any single node could be restarted without
+affecting the others:
+
+\begin{lstlisting}
+# Build only the final_project package with symlink install
+colcon build --symlink-install --packages-select final_project
+
+# Source the workspace environment
+source install/setup.bash
+
+# Terminal 1 - Camera publisher
+ros2 run final_project camera_publisher
+
+# Terminal 2 - Camera recorder (for offline analysis)
+ros2 run final_project camera_record
+
+# Terminal 3 - Track controller (image processing + steering)
+ros2 run final_project trackcontroller_sub
+\end{lstlisting}
+
+\subsection{3.3 micro-ROS Agent}
+
+The micro-ROS agent bridges the Teensy microcontroller to the ROS\,2 network.
+It was launched over SSH on the Raspberry Pi, listening on the serial port
+\texttt{/dev/ttyACM0} at a baud rate of 115200. Verbose logging (level 6) was
+enabled to monitor the connection status with the Teensy in real time:
+
+\begin{lstlisting}
+ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyACM0 -b 115200 -v6
+\end{lstlisting}
+
+\subsection{3.4 Testing with Twist Messages}
+
+Before running the full autonomous system, the servo motors were tested
+independently by manually publishing Twist messages directly to the
+\texttt{/cmd\_vel} topic. A continuous publish at 10\,Hz was used to command
+the robot forward at a linear velocity of 0.3\,m/s:
+
+\begin{lstlisting}
+ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: 0.3, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+\end{lstlisting}
+
+Once the forward motion was confirmed, a single stop command was sent using
+the \texttt{--once} flag to bring the robot to a complete halt:
+
+\begin{lstlisting}
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}"
+\end{lstlisting}
+
+This manual testing step was essential for verifying that the entire
+communication chain --- from the ROS\,2 topic, through the micro-ROS agent,
+to the Teensy and its servos --- was working correctly before engaging the
+autonomous TrackController.
+
+% ═══ 4. CAMERA PUBLISHER NODE ═════════════════════════════════════════════════
+\section{4. Camera Publisher Node}
+
+The \texttt{CameraPublisher} node (\texttt{camera\_publisher.py}) is the sole
+interface between the physical camera hardware and the rest of the ROS\,2
+graph. It performs only two tasks: capturing frames and publishing them. All
+processing is left to downstream nodes.
+
+\subsection{4.1 Parameterisation}
+
+Every configurable value is exposed as a ROS\,2 parameter so that frame rate,
+resolution, camera device index, and the ROI crop ratio can be adjusted at
+launch time without modifying source code.
+
+\begin{table}[H]
+  \centering
+  \caption{Camera publisher parameters.}
+  \label{tab:cam_params}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{>{\bf}p{4.5cm} p{3cm} p{7.5cm}}
+    \toprule
+    \theadformat{Parameter} &
+    \theadformat{Default} &
+    \theadformat{Description} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    device & 0 & USB camera device index \\[4pt]
+    fps & 30.0 & Capture frame rate \\[4pt]
+    \rowcolor{tablerowbg}
+    width / height & 640 $\times$ 480 & Frame resolution \\[4pt]
+    roi\_height\_ratio & 0.65 & Fraction of the frame kept (bottom portion) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{4.2 ROI Cropping}
+
+Because the track lines occupy only the lower part of the camera view, the
+node crops the image to the bottom 65\,\% of the frame before publishing.
+This reduces the data volume sent over the ROS topic and speeds up subsequent
+processing in the TrackController. The relevant code excerpt is shown below.
+
+\begin{lstlisting}
+roi_h = int(h * self.roi_height_ratio)
+roi   = frame[h - roi_h : h, :]
+\end{lstlisting}
+
+% ═══ 5. TRACK CONTROLLER NODE ═════════════════════════════════════════════════
+\section{5. Track Controller Node}
+
+The \texttt{TrackController} node (\texttt{trackcontroller\_sub.py}) is the
+heart of the system. It subscribes to the ROI images published by the
+CameraPublisher, processes them to locate the two lane boundaries, calculates
+the midpoint between them, and uses a PD controller to steer the robot toward
+that midpoint. If only a single lane line is visible the node applies an
+offset heuristic to estimate where the centre of the track should be.
+
+\subsection{5.1 Image Processing Pipeline}
+
+The image processing pipeline converts each incoming BGR frame into a steering
+decision through the following steps:
+
+\begin{enumerate}[leftmargin=*, label=\textbf{\arabic*.}]
+  \item \textbf{Colour-to-Grayscale Conversion:}
+    The BGR frame is converted to a single-channel grayscale image using
+    OpenCV's \texttt{cvtColor} with the \texttt{COLOR\_BGR2GRAY} flag.
+
+  \item \textbf{Gaussian Blur:}
+    A $5 \times 5$ Gaussian kernel is applied to reduce sensor noise and smooth
+    minor imperfections in the track lines before thresholding.
+
+  \item \textbf{Binary Thresholding:}
+    A fixed threshold (default 200) converts the blurred image into a binary
+    (black-and-white) image. Pixels above the threshold --- the white track
+    lines --- become 255; everything else becomes 0. The threshold value is
+    exposed as a ROS\,2 parameter so it can be tuned interactively.
+
+  \item \textbf{Contour Detection:}
+    OpenCV's \texttt{findContours} is called in \texttt{RETR\_EXTERNAL} mode
+    with \texttt{CHAIN\_APPROX\_SIMPLE} to extract the outlines of all white
+    regions. Contours with an area smaller than 100 pixels are discarded as
+    noise.
+
+  \item \textbf{Centroid Calculation:}
+    The centroid (centre of mass) of each surviving contour is computed using
+    OpenCV's \texttt{moments} function. These centroids represent the
+    approximate positions of the left and right lane lines.
+\end{enumerate}
+
+\subsection{5.2 Lane-Centre Estimation}
+
+Two cases are handled depending on how many lane lines are detected in a
+given frame.
+
+\subsubsection{Case 1 --- Both Lane Lines Detected}
+
+When two or more large contours are found, the two largest are selected. The
+target point is computed as the arithmetic mean of their centroids:
+
+\begin{lstlisting}
+cx = (cx1 + cx2) // 2
+cy = (cy1 + cy2) // 2
+\end{lstlisting}
+
+\subsubsection{Case 2 --- Single Lane Line Detected}
+
+When only one contour survives the area filter, the node determines whether
+it is the left or right lane line by comparing its x-coordinate to the
+horizontal centre of the image. The target point is then offset by half the
+expected lane width (configurable parameter \texttt{lane\_width}, default 320
+pixels) in the appropriate direction:
+
+\begin{lstlisting}
+if cx_raw < center_x:          # left line visible
+    cx = cx_raw + (lane_width // 2)
+else:                           # right line visible
+    cx = cx_raw - (lane_width // 2)
+\end{lstlisting}
+
+% ═══ 6. PD STEERING CONTROLLER ════════════════════════════════════════════════
+\section{6. PD Steering Controller}
+
+Once the target midpoint is known, a PD (Proportional-Derivative) controller
+converts the lateral pixel error into an angular velocity command that is
+published on \texttt{/cmd\_vel} as a \texttt{geometry\_msgs/Twist} message.
+
+\subsection{6.1 Error Computation}
+
+The error is defined as the horizontal distance (in pixels) between the
+computed track centre and the image centre. A deadband of $\pm$10 pixels is
+applied so that very small deviations do not produce unnecessary steering
+corrections, which helps reduce zig-zag behaviour.
+
+\begin{lstlisting}
+error = cx - center_x
+if abs(error) < deadband:
+    error = 0
+\end{lstlisting}
+
+\subsection{6.2 PD Output}
+
+The angular velocity is computed from the proportional and derivative terms.
+The derivative term dampens oscillations by penalising rapid changes in error:
+
+\begin{lstlisting}
+derivative  = error - last_error
+angular_z   = (Kp * error) + (Kd * derivative)
+\end{lstlisting}
+
+\subsection{6.3 Adaptive Speed}
+
+The linear (forward) speed is reduced proportionally to the magnitude of the
+current error. This means the robot naturally slows down when it drifts far
+from the centre --- for example, around tight corners --- and speeds up on
+straights where the error is small:
+
+\begin{lstlisting}
+speed_reduction = 0.0002 * abs(error)
+linear_x        = max(0.1, base_speed - speed_reduction)
+\end{lstlisting}
+
+\subsection{6.4 Controller Parameters}
+
+\begin{table}[H]
+  \centering
+  \caption{PD controller tuning parameters.}
+  \label{tab:pd_params}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{>{\bf}p{3.5cm} p{2.8cm} p{8.5cm}}
+    \toprule
+    \theadformat{Parameter} &
+    \theadformat{Value} &
+    \theadformat{Description} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    $K_p$ & 0.0006 & Proportional gain --- corrects based on current error \\[4pt]
+    $K_d$ & 0.0003 & Derivative gain --- dampens oscillations \\[4pt]
+    \rowcolor{tablerowbg}
+    base\_speed & 0.20 & Maximum forward linear velocity (m/s) \\[4pt]
+    deadband & 10\,px & Errors within this range are ignored \\[4pt]
+    \rowcolor{tablerowbg}
+    lane\_width & 320\,px & Expected pixel distance between the two lane lines \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ═══ 7. TEENSY MICRO-ROS INTERFACE ════════════════════════════════════════════
+\section{7. Teensy micro-ROS Interface}
+
+The Teensy microcontroller runs a micro-ROS firmware
+(\texttt{teensy\_microros\_current\_.ino}) that acts as the bridge between the
+ROS\,2 ecosystem on the Raspberry Pi and the physical servo motors that steer
+and drive the robot. It subscribes to the \texttt{/cmd\_vel} topic, decodes
+the Twist message, and converts the linear and angular velocities into
+differential servo signals.
+
+\subsection{7.1 Hardware Configuration}
+
+Two continuous-rotation servos are connected to the Teensy on GPIO pins 5 and
+6. Each servo expects a PWM pulse width between 1000\,\micros s and
+2000\,\micros s, with 1500\,\micros s representing the neutral (stopped)
+position. A scale factor of 400\,\micros s maps the normalised velocity range
+$[-1, +1]$ onto the usable servo range around the neutral point. The left
+motor signal is inverted (\texttt{LEFT\_SIGN} $= -1$) to compensate for the
+physical mounting orientation of the two motors.
+
+\begin{table}[H]
+  \centering
+  \caption{Teensy hardware constants.}
+  \label{tab:teensy_hw}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{>{\bf}p{4.5cm} p{3.8cm} p{6.8cm}}
+    \toprule
+    \theadformat{Constant} &
+    \theadformat{Value} &
+    \theadformat{Description} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    PIN\_LEFT / PIN\_RIGHT & 5 / 6 & GPIO pins for left and right servo \\[4pt]
+    NEUTRAL\_US & 1500\,\micros s & Servo pulse width at zero speed \\[4pt]
+    \rowcolor{tablerowbg}
+    MIN\_US / MAX\_US & 1000 / 2000\,\micros s & Minimum and maximum allowed pulse widths \\[4pt]
+    SCALE\_US & 400\,\micros s & Maps normalised velocity $[-1,+1]$ to pulse-width offset \\[4pt]
+    \rowcolor{tablerowbg}
+    LEFT\_SIGN & $-1$ & Inverts left-motor signal for correct mounting polarity \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{7.2 Differential Drive Conversion}
+
+The \texttt{applyVW} function receives the linear velocity $v$ (from
+\texttt{Twist.linear.x}) and the angular velocity $w$ (from
+\texttt{Twist.angular.z}) published by the TrackController. It converts them
+into individual left and right motor speeds using the standard
+differential-drive equations, clamps the results to $[-1, +1]$, and writes
+the corresponding pulse widths to the servos:
+
+\begin{lstlisting}
+void applyVW(float v, float w) {
+    float l = v + w;          // left  motor speed
+    float r = v - w;          // right motor speed
+    // clamp to [-1, +1]
+    l = max(-1.0f, min(1.0f, l));
+    r = max(-1.0f, min(1.0f, r));
+
+    int l_us = NEUTRAL_US + LEFT_SIGN  * (int)(l * SCALE_US);
+    int r_us = NEUTRAL_US + RIGHT_SIGN * (int)(r * SCALE_US);
+
+    leftMotor.writeMicroseconds(clamp_us(l_us));
+    rightMotor.writeMicroseconds(clamp_us(r_us));
+}
+\end{lstlisting}
+
+\subsection{7.3 micro-ROS Agent Reconnection State Machine}
+
+A robust four-state finite state machine handles the connection lifecycle
+between the Teensy and the micro-ROS agent running on the Raspberry Pi. This
+prevents the robot from behaving unpredictably if the USB or serial link is
+temporarily lost.
+
+\begin{table}[H]
+  \centering
+  \caption{Teensy reconnection state machine.}
+  \label{tab:teensy_sm}
+  \renewcommand{\arraystretch}{1.4}
+  \begin{tabular}{>{\bf}p{4.8cm} p{10.4cm}}
+    \toprule
+    \theadformat{State} &
+    \theadformat{Behaviour} \\
+    \midrule
+    \rowcolor{tablerowbg}
+    WAITING\_AGENT &
+    Pings the micro-ROS agent every 100\,ms. Advances to
+    \texttt{AGENT\_AVAILABLE} on a successful reply. \\[6pt]
+
+    AGENT\_AVAILABLE &
+    Attempts to create all micro-ROS entities (node, subscription, executor).
+    On success moves to \texttt{AGENT\_CONNECTED}; on failure returns to
+    \texttt{WAITING\_AGENT}. \\[6pt]
+
+    \rowcolor{tablerowbg}
+    AGENT\_CONNECTED &
+    Normal operating state. Spins the executor to process incoming
+    \texttt{/cmd\_vel} messages. Continuously pings the agent; if the ping
+    fails, transitions to \texttt{AGENT\_DISCONNECTED}. \\[6pt]
+
+    AGENT\_DISCONNECTED &
+    Destroys all micro-ROS entities, sets motors to neutral (safety stop), and
+    returns to \texttt{WAITING\_AGENT} to attempt reconnection. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The safety stop (\texttt{applyVW(0, 0)}) executed on disconnection is
+essential: it guarantees that the robot comes to a halt if communication with
+the ROS\,2 system is lost, preventing uncontrolled movement.
+
+% ═══ 8. CAMERA RECORDER UTILITY ═══════════════════════════════════════════════
+\section{8. Camera Recorder Utility}
+
+The \texttt{CameraROSRecorder} node (\texttt{camera\_record.py}) was developed
+as a debugging and analysis tool. It subscribes to three topics --- the raw
+camera stream, the debug overlay stream, and the binary contour stream --- and
+writes each to a time-stamped MP4 file. This allowed the team to review runs
+offline, visually verify that contours were being detected correctly, and
+identify frames where the robot lost track of the lane lines.
+
+% ═══ 9. CHALLENGES AND SOLUTIONS ═════════════════════════════════════════════
+\section{9. Challenges and Solutions}
+
+\textbf{Threshold Sensitivity to Lighting.}
+The laboratory lighting conditions caused the binary threshold to either miss
+the track lines entirely or pick up background reflections. This was addressed
+by exposing the threshold as a ROS\,2 parameter so it could be adjusted
+interactively during testing without restarting the node. A fixed value of 200
+proved stable for the final track conditions.
+
+\textbf{Single-Line Fallback.}
+At certain points on the track --- particularly around tight bends --- one lane
+line moves out of the camera's field of view. Without a fallback, the robot
+would stop or drift. The single-line offset heuristic was implemented to
+estimate the midpoint based on whichever line remains visible, using the known
+lane width as reference.
+
+\textbf{Zig-Zag Oscillations.}
+An initial implementation with only a proportional (P) controller caused the
+robot to oscillate around the centre line. Adding the derivative (D) term and
+a deadband significantly reduced these oscillations and produced smoother
+trajectories.
+
+\textbf{Speed vs.\ Precision Trade-off.}
+The project specification awards points for both speed and precision. The
+adaptive speed mechanism --- slowing the robot when the error is large --- was
+the key solution: it allows the robot to travel quickly on straight sections
+while being cautious on curves, balancing both criteria.
+
+\textbf{ROI Cropping for Performance.}
+Processing full $640 \times 480$ frames at 30\,fps placed unnecessary load on
+the system. Cropping to the bottom 65\,\% of the frame in the CameraPublisher
+(before the image even reaches the TrackController) reduced processing time and
+helped the system run more responsively.
+
+% ═══ 10. CONCLUSION ═══════════════════════════════════════════════════════════
+\section{10. Conclusion}
+
+The implemented system successfully navigates the robot autonomously around the
+laboratory track by combining camera-based lane detection with a PD steering
+controller. The strict separation of image acquisition and image processing
+into two independent ROS\,2 nodes satisfies the required architecture and
+qualifies the robot for speed points. The Teensy micro-ROS firmware provides a
+reliable and safe actuator interface, including automatic reconnection and a
+safety stop on communication loss. Key design decisions --- the ROI crop, the
+single-line offset fallback, the deadband, the adaptive speed, and the
+differential-drive conversion --- were each motivated by specific practical
+challenges encountered during development and testing.
+
+% ═══ 11. SOURCES AND DISCLAIMERS ══════════════════════════════════════════════
+\section{11. Sources and Disclaimers}
+
+The following resources were consulted during the development of this project.
+All code was written independently; no code was copied directly from any
+external source.
+
+\begin{itemize}[leftmargin=*]
+  \item OpenCV Python documentation --- \texttt{cv2.threshold},
+    \texttt{cv2.findContours}, \texttt{cv2.moments}:\\
+    \url{https://docs.opencv.org/4.x/d7/d1b/tutorial_py_thresholding.html}
+
+  \item ROS\,2 Humble tutorials --- Creating nodes, publishers, and
+    subscribers:\\
+    \url{https://docs.ros.org/humble/Tutorials/Beginner/Writing-A-Py-Node.html}
+
+  \item cv\_bridge ROS\,2 usage --- Converting between ROS Image messages and
+    OpenCV matrices:\\
+    \url{https://wiki.ros.org/cv_bridge/Tutorials/ConvertingBetweenROSImageAndOpenCVImage}
+
+  \item micro-ROS Arduino library --- \texttt{micro\_ros\_arduino.h}, rclc
+    executor and subscription APIs:\\
+    \url{https://github.com/ros2/ros2_arduino_examples}
+
+  \item PD controller theory --- Lecture notes and course material provided
+    during the Robotics course at TH-K\"oln.
+
+  \item Discussions with other teams were limited to general architecture
+    questions; no implementation details or code were shared.
+\end{itemize}
+
+\end{document}
